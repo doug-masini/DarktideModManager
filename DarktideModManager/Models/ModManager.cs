@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace DarktideModManager.Models;
@@ -14,17 +15,24 @@ public class ModManager
     private const string MOD_FRAMEWORK_NAME = "Darktide Mod Framework";
     private const string UI_EXTENSIONS_NAME = "ui_extensions";
     private const string ANIMATION_EVENTS_NAME = "animation_events";
-    private const string MOD_LOADER_SCRIPT_NAME = "\\toggle_darktide_mods.bat";
-    private const string DARKTIDE_MODS_DIRECTORY_NAME = "\\mods";
-    private const string MOD_LOAD_ORDER_NAME = "\\mod_load_order.txt";
+    private const string ANIMATION_EVENTS_ZIP_NAME = "Animation Events";
+    private const string MOD_LOADER_SCRIPT_NAME = "/toggle_darktide_mods.bat";
+    private const string MOD_LOADER_SCRIPT_NAME_LINUX = "/toggle_darktide_mods.sh";
+    private const string DARKTIDE_MODS_DIRECTORY_NAME = "/mods";
+    private const string MOD_LOAD_ORDER_NAME = "/mod_load_order.txt";
     public const string SETTINGS_FILE = "settings.json";
+    private bool _is_linux = false;
     public const string WARHAMMER_FOLDER_NAME = "Warhammer 40,000 DARKTIDE";
+    
+    private string _mod_loader_script_name = "";
     private readonly ModLoaderSettings _settings;
     public ObservableCollection<string> ZipFiles { get; private set; } = [];
     public ObservableCollection<string> InstalledMods { get; private set; } = [];
 
     public ModManager(ref ModLoaderSettings settings)
     {
+         _is_linux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
+        _mod_loader_script_name =  _is_linux ? MOD_LOADER_SCRIPT_NAME_LINUX : MOD_LOADER_SCRIPT_NAME;
         _settings = settings;
         ScanForZipFiles();
     }
@@ -59,8 +67,11 @@ public class ModManager
             ZipFile.ExtractToDirectory(modLoaderFileName, _settings.ModLoaderGameDirectory, true);
             using (Process process = new Process())
             {
-                process.StartInfo.WorkingDirectory = $"{_settings.ModLoaderGameDirectory}\\";
-                process.StartInfo.FileName = $"{_settings.ModLoaderGameDirectory}{MOD_LOADER_SCRIPT_NAME}";
+                process.StartInfo.WorkingDirectory = $"{_settings.ModLoaderGameDirectory}/";
+                process.StartInfo.FileName = $"{_settings.ModLoaderGameDirectory}{_mod_loader_script_name}";
+                if(_is_linux)
+                    process.StartInfo.Arguments = "--enable";
+
                 process.Start();
                 process.WaitForExit();
             }
@@ -89,36 +100,16 @@ public class ModManager
             Console.WriteLine(ex.Message);
             throw;
         }
-
-
-        // ui extension mod prerequisite
-        string? uiExtensionFileName = ZipFiles.FirstOrDefault(x => x.Contains(UI_EXTENSIONS_NAME, StringComparison.Ordinal));
-        if (string.IsNullOrEmpty(uiExtensionFileName))
-            throw new InvalidOperationException("Darktide UI Extensions Mod Not Found");
-        
-        try
-        {
-            ZipFile.ExtractToDirectory(uiExtensionFileName, $"{_settings.ModLoaderGameDirectory}{DARKTIDE_MODS_DIRECTORY_NAME}", true);
-            AppendModOrder(uiExtensionFileName, "ui_extension");
-            ZipFiles.Remove(uiExtensionFileName);
-            InstalledMods.Add(Path.GetFileNameWithoutExtension(uiExtensionFileName));
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-            throw;
-        }
-        
         
         // animation events mod prerequisite
-        string? animationEventsFileName = ZipFiles.FirstOrDefault(x => x.Contains(ANIMATION_EVENTS_NAME, StringComparison.Ordinal));
+        string? animationEventsFileName = ZipFiles.FirstOrDefault(x => x.Contains(ANIMATION_EVENTS_ZIP_NAME, StringComparison.Ordinal));
         if (string.IsNullOrEmpty(animationEventsFileName))
-            throw new InvalidOperationException("Darktide UI Extensions Mod Not Found");
+            throw new InvalidOperationException("Animation Events Extension Mod Not Found");
         
         try
         {
             ZipFile.ExtractToDirectory(animationEventsFileName, $"{_settings.ModLoaderGameDirectory}{DARKTIDE_MODS_DIRECTORY_NAME}", true);
-            AppendModOrder(animationEventsFileName);
+            AppendModOrder(ANIMATION_EVENTS_NAME);
             ZipFiles.Remove(animationEventsFileName);
             InstalledMods.Add(Path.GetFileName(animationEventsFileName));
         }
@@ -135,7 +126,7 @@ public class ModManager
                 ZipFile.ExtractToDirectory(file, $"{_settings.ModLoaderGameDirectory}{DARKTIDE_MODS_DIRECTORY_NAME}", true);
                 ZipArchive zipArchive = ZipFile.OpenRead(file);
                 ZipArchiveEntry entry = zipArchive.Entries[0];
-                        
+
                 AppendModOrder(file, entry.FullName.Split('/')[0]);
                 InstalledMods.Add(Path.GetFileNameWithoutExtension(file));
             }
